@@ -4851,6 +4851,17 @@ func isImagePassThrough(passThrough string) bool {
 	return sixelBeginRegex.MatchString(passThrough)
 }
 
+// Whether the sequence is a Sixel or an iTerm image, for the preview layout
+// in renderPreviewText. The tmux passthrough wrapper is peeled off first, as
+// in isImagePassThrough: a tool that wraps its own Kitty command emits
+// \x1bPtmux;..., which a plain \x1bP prefix check mistakes for Sixel (#4972).
+func imagePassThroughKind(passThrough string) (isSixel bool, isItermImage bool) {
+	if after, ok := strings.CutPrefix(passThrough, "\x1bPtmux;"); ok {
+		passThrough = strings.ReplaceAll(after, "\x1b\x1b", "\x1b")
+	}
+	return sixelBeginRegex.MatchString(passThrough), strings.HasPrefix(passThrough, "\x1b]1337;")
+}
+
 // Whether any line carries an image
 func containsImage(lines []string) bool {
 	for _, line := range lines {
@@ -5097,8 +5108,7 @@ Loop:
 			for idx, passThrough := range passThroughs {
 				// Handling Sixel/iTerm image
 				requiredLines := 0
-				isSixel := strings.HasPrefix(passThrough, "\x1bP")
-				isItermImage := strings.HasPrefix(passThrough, "\x1b]1337;")
+				isSixel, isItermImage := imagePassThroughKind(passThrough)
 				isImage := isSixel || isItermImage
 				if isImage {
 					t.previewed.wipe = true
