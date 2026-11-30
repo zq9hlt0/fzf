@@ -638,6 +638,37 @@ func TestIsImagePassThrough(t *testing.T) {
 	}
 }
 
+func TestImagePassThroughKind(t *testing.T) {
+	for _, tc := range []struct {
+		given      string
+		sixel      bool
+		itermImage bool
+	}{
+		// Sixel, bare and tmux-wrapped
+		{"\x1bP0;1;0q#0;2;0;0;0#0~~@@vv@@~~@\x1b\\", true, false},
+		{"\x1bPq#0~~\x1b\\", true, false},
+		{"\x1bPtmux;\x1b\x1bP0;1;0q#0~~\x1b\x1b\\\x1b\\", true, false},
+		// iTerm2, bare and tmux-wrapped
+		{"\x1b]1337;File=inline=1:AAAA\a", false, true},
+		{"\x1bPtmux;\x1b\x1b]1337;File=inline=1:AAAA\a\x1b\\", false, true},
+		// Kitty commands are not Sixel, not even tmux-wrapped ones (#4972):
+		// a popup reports no pixel size, so the misclassification dropped every
+		// placeholder row of the preview
+		{"\x1b_Ga=T,f=100;AAAA\x1b\\", false, false},
+		{"\x1b_Ga=T,U=1,f=32;AAAA\x1b\\", false, false},
+		{"\x1bPtmux;\x1b\x1b_Ga=T,f=100\x1b\x1b\\\x1b\\", false, false},
+		{"\x1bPtmux;\x1b\x1b_Ga=T,U=1,f=32;AAAA\x1b\x1b\\\x1b\\", false, false},
+		// Not an image at all
+		{"", false, false},
+		{"\x1b_Ga=d,d=A\x1b\\", false, false},
+	} {
+		sixel, itermImage := imagePassThroughKind(tc.given)
+		if sixel != tc.sixel || itermImage != tc.itermImage {
+			t.Errorf("expected (%v, %v) for %q, got (%v, %v)", tc.sixel, tc.itermImage, tc.given, sixel, itermImage)
+		}
+	}
+}
+
 /* utilities section */
 
 // Item represents one line in fzf UI. Usually it is relative path to files and folders.
