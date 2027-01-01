@@ -2,7 +2,9 @@ package fzf
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +65,66 @@ func TestHistory(t *testing.T) {
 		compare(maxHistory-3, "foobar")
 		compare(maxHistory-2, "barfoo")
 		compare(maxHistory-1, "foobarbaz")
+	}
+}
+
+func TestHistorySharedBetweenSessions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history")
+	if err := os.WriteFile(path, []byte("old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *History {
+		h, err := NewHistory(path, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	check := func(expected string) {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != expected {
+			t.Errorf("Expected: %q, actual: %q", expected, data)
+		}
+	}
+
+	// A session that stays open while two others come and go
+	first := open()
+	for _, line := range []string{"one", "two"} {
+		if err := open().append(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := first.append("three"); err != nil {
+		t.Fatal(err)
+	}
+	check("one\ntwo\nthree\n")
+
+	// An emptied file does not lose what the session has already read
+	last := open()
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := last.append("four"); err != nil {
+		t.Fatal(err)
+	}
+	check("two\nthree\nfour\n")
+
+	// Nor does a file caught halfway through being written
+	partial := open()
+	for _, content := range []string{"two\n", "two\nthree\nfo"} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := partial.append("five"); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(path); !strings.HasPrefix(string(data), "three\nfour\n") &&
+			!strings.HasPrefix(string(data), "four\nfive\n") {
+			t.Errorf("Lost entries: %q", data)
+		}
 	}
 }

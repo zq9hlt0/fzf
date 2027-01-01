@@ -1,6 +1,7 @@
 package fzf
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"strings"
@@ -13,6 +14,16 @@ type History struct {
 	modified map[int]string
 	maxSize  int
 	cursor   int
+}
+
+// splitHistory splits the file into lines, followed by an empty line for the
+// new input
+func splitHistory(data []byte) []string {
+	lines := strings.Split(strings.Trim(string(data), "\n"), "\n")
+	if len(lines[len(lines)-1]) > 0 {
+		lines = append(lines, "")
+	}
+	return lines
 }
 
 // NewHistory returns the pointer to a new History struct
@@ -37,11 +48,7 @@ func NewHistory(path string, maxSize int) (*History, error) {
 			return nil, fmtError(err)
 		}
 	}
-	// Split lines and limit the maximum number of lines
-	lines := strings.Split(strings.Trim(string(data), "\n"), "\n")
-	if len(lines[len(lines)-1]) > 0 {
-		lines = append(lines, "")
-	}
+	lines := splitHistory(data)
 	return &History{
 		path:     path,
 		maxSize:  maxSize,
@@ -56,7 +63,17 @@ func (h *History) append(line string) error {
 		return nil
 	}
 
-	lines := append(h.lines[:len(h.lines)-1], line)
+	// Other sessions may have added entries since we read the file. One of them
+	// may be in the middle of writing it, so only use what looks complete and is
+	// not shorter than what we have.
+	current := h.lines
+	if data, err := os.ReadFile(h.path); err == nil && bytes.HasSuffix(data, []byte("\n")) {
+		if lines := splitHistory(data); len(lines) >= len(current) {
+			current = lines
+		}
+	}
+
+	lines := append(current[:len(current)-1], line)
 	if len(lines) > h.maxSize {
 		lines = lines[len(lines)-h.maxSize:]
 	}
